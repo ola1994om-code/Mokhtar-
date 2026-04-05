@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام بحث الناخبين الشامل</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background-color: #f0f2f5; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 800px; margin: 0 auto; background: #fff; padding: 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        h1 { text-align: center; color: #1a73e8; margin-bottom: 20px; font-size: 26px; }
+        
+        /* قسم الرفع */
+        .upload-section { border: 2px dashed #1a73e8; padding: 30px; text-align: center; border-radius: 10px; background: #f8faff; margin-bottom: 20px; }
+        input[type="file"] { font-size: 16px; margin-bottom: 15px; }
+        .btn-primary { background-color: #1a73e8; color: white; border: none; padding: 12px 25px; font-size: 16px; cursor: pointer; border-radius: 6px; font-weight: bold; transition: 0.2s; }
+        .btn-primary:hover { background-color: #1557b0; }
+        
+        #loader { display: none; text-align: center; color: #e67e22; font-weight: bold; font-size: 16px; margin: 15px 0; }
+        
+        /* قسم البحث */
+        .search-section { display: none; }
+        .search-box { width: 100%; padding: 15px; font-size: 18px; border: 2px solid #ccc; border-radius: 8px; margin-bottom: 15px; outline: none; transition: 0.3s; }
+        .search-box:focus { border-color: #1a73e8; box-shadow: 0 0 8px rgba(26, 115, 232, 0.3); }
+        .results-info { color: #5f6368; font-size: 14px; margin-bottom: 15px; font-weight: bold; }
+        
+        /* قائمة النتائج (أسماء قابلة للنقر) */
+        .result-item { 
+            background: #fff; border: 1px solid #ddd; padding: 15px 20px; margin-bottom: 10px; 
+            border-radius: 8px; cursor: pointer; font-size: 18px; font-weight: bold; color: #202124;
+            display: flex; justify-content: space-between; align-items: center; transition: 0.2s;
+        }
+        .result-item:hover { background: #f1f3f4; border-color: #1a73e8; }
+        .result-item span { color: #1a73e8; font-size: 14px; background: #e8f0fe; padding: 5px 10px; border-radius: 20px; }
+
+        /* نافذة الملف الشخصي (المنبثقة) */
+        .modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.6); backdrop-filter: blur(4px); }
+        .modal-content { background-color: #fff; margin: 10% auto; padding: 0; border-radius: 12px; width: 90%; max-width: 500px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); overflow: hidden; animation: slideDown 0.3s ease-out; }
+        @keyframes slideDown { from { transform: translateY(-30px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        
+        .modal-header { background-color: #1a73e8; color: white; padding: 20px; text-align: center; position: relative; }
+        .modal-header h2 { margin: 0; font-size: 24px; }
+        .close-btn { position: absolute; top: 15px; right: 20px; color: white; font-size: 28px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        .close-btn:hover { color: #ffcccc; }
+        
+        .modal-body { padding: 20px; }
+        .profile-table { width: 100%; border-collapse: collapse; }
+        .profile-table th, .profile-table td { padding: 12px; border-bottom: 1px solid #eee; text-align: right; }
+        .profile-table th { width: 35%; color: #5f6368; font-weight: bold; }
+        .profile-table td { font-weight: bold; color: #202124; font-size: 16px; }
+        .profile-table tr:last-child th, .profile-table tr:last-child td { border-bottom: none; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>نظام السجلات الذكي</h1>
+    
+    <div class="upload-section" id="uploadArea">
+        <p>ارفع ملف الـ PDF لسحب البيانات وتجهيز النظام:</p>
+        <input type="file" id="pdf-file" accept="application/pdf">
+        <br>
+        <button class="btn-primary" onclick="processPDF()">تحميل وتجهيز السجلات</button>
+    </div>
+
+    <div id="loader">جاري الفرز الهندسي للبيانات... يرجى الانتظار ⏳</div>
+
+    <div class="search-section" id="searchArea">
+        <input type="text" class="search-box" id="searchInput" onkeyup="searchData()" placeholder="🔍 اكتب الاسم أو رقم القيد هنا للبحث...">
+        <div class="results-info" id="resultsCount"></div>
+        <div id="resultsContainer"></div>
+    </div>
+</div>
+
+<div id="profileModal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <span class="close-btn" onclick="closeModal()">&times;</span>
+            <h2 id="m-name">اسم الشخص</h2>
+        </div>
+        <div class="modal-body">
+            <table class="profile-table">
+                <tr><th>إسم الأب:</th><td id="m-father"></td></tr>
+                <tr><th>إسم الأم:</th><td id="m-mother"></td></tr>
+                <tr><th>تاريخ الولادة:</th><td id="m-dob"></td></tr>
+                <tr><th>المذهب:</th><td id="m-religion"></td></tr>
+                <tr><th>رقم القيد:</th><td id="m-record"></td></tr>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+    let allPersons = []; 
+
+    async function processPDF() {
+        const fileInput = document.getElementById('pdf-file');
+        const loader = document.getElementById('loader');
+        
+        if (fileInput.files.length === 0) {
+            alert('الرجاء اختيار ملف PDF أولاً!');
+            return;
+        }
+
+        loader.style.display = 'block';
+        document.getElementById('uploadArea').style.display = 'none';
+        allPersons = [];
+
+        const file = fileInput.files[0];
+        const fileReader = new FileReader();
+
+        fileReader.onload = async function() {
+            try {
+                const typedarray = new Uint8Array(this.result);
+                const pdf = await pdfjsLib.getDocument(typedarray).promise;
+                
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    const page = await pdf.getPage(i);
+                    const textContent = await page.getTextContent();
+                    
+                    let rows = [];
+
+                    textContent.items.forEach(item => {
+                        let text = item.str.trim();
+                        if (!text) return;
+                        let x = Math.round(item.transform[4]);
+                        let y = Math.round(item.transform[5]);
+
+                        let row = rows.find(r => Math.abs(r.y - y) <= 5);
+                        if (!row) {
+                            row = { y: y, items: [] };
+                            rows.push(row);
+                        }
+                        row.items.push({ x: x, text: text });
+                    });
+
+                    rows.sort((a, b) => b.y - a.y);
+
+                    rows.forEach(row => {
+                        row.items.sort((a, b) => b.x - a.x); // ترتيب من اليمين لليسار
+                        let rowData = row.items.map(i => i.text);
+                        
+                        // الفلترة للتأكد من أنه سطر بيانات حقيقي
+                        if (rowData.length >= 4 && !rowData.includes("الجمهورية اللبنانية") && !rowData.includes("الاسم والشهرة")) {
+                            
+                            // الخوارزمية الخاصة لفرز الأعمدة (توقع أماكنها من اليمين لليسار)
+                            let p_name = rowData[0] || "غير متوفر";
+                            let p_father = rowData[1] || "غير متوفر";
+                            let p_mother = rowData[2] || "غير متوفر";
+                            
+                            // معالجة مشكلة تداخل التاريخ مع المذهب (مثال: 1944/01/10 سني)
+                            let p_dob = rowData[3] || "غير متوفر";
+                            let p_religion = "-";
+                            
+                            if(p_dob.includes("سني") || p_dob.includes("ماروني") || p_dob.includes("ارثوذكس") || p_dob.includes("علوي")) {
+                                let parts = p_dob.split(" ");
+                                p_religion = parts.pop(); // سحب الكلمة الأخيرة كمذهب
+                                p_dob = parts.join(" "); // الباقي هو التاريخ
+                            }
+
+                            // رقم القيد غالباً يكون في آخر السطر
+                            let p_record = rowData[rowData.length - 1] || "غير متوفر";
+                            // إذا كان السطر طويل وفيه ملاحظات، ناخذ القيد من قبل الأخير
+                            if(isNaN(p_record) && rowData.length > 4 && !isNaN(rowData[rowData.length - 2])) {
+                                p_record = rowData[rowData.length - 2];
+                            }
+
+                            let searchableText = rowData.join(" ");
+
+                            allPersons.push({
+                                name: p_name,
+                                father: p_father,
+                                mother: p_mother,
+                                dob: p_dob,
+                                religion: p_religion,
+                                record: p_record,
+                                searchText: searchableText.toLowerCase()
+                            });
+                        }
+                    });
+                }
+
+                loader.style.display = 'none';
+                document.getElementById('searchArea').style.display = 'block'; 
+                document.getElementById('searchInput').focus();
+
+            } catch (error) {
+                alert('حدث خطأ أثناء قراءة الملف.');
+                loader.style.display = 'none';
+                document.getElementById('uploadArea').style.display = 'block';
+            }
+        };
+
+        fileReader.readAsArrayBuffer(file);
+    }
+
+    function searchData() {
+        const input = document.getElementById('searchInput').value.trim().toLowerCase();
+        const container = document.getElementById('resultsContainer');
+        const resultsCount = document.getElementById('resultsCount');
+        
+        container.innerHTML = '';
+
+        if (input === "") {
+            resultsCount.innerText = "اكتب للبحث...";
+            return;
+        }
+
+        const searchTerms = input.split(" ");
+        
+        let results = allPersons.filter(person => {
+            return searchTerms.every(term => person.searchText.includes(term));
+        });
+
+        let displayLimit = Math.min(results.length, 50); // عرض 50 نتيجة كحد أقصى لتخفيف الضغط
+
+        if (results.length > 0) {
+            resultsCount.innerText = `النتائج: ${results.length} (اضغط على الاسم لعرض التفاصيل)`;
+            
+            for (let i = 0; i < displayLimit; i++) {
+                let person = results[i];
+                let div = document.createElement("div");
+                div.className = "result-item";
+                
+                // إضافة الاسم ورقم القيد كواجهة للزر
+                div.innerHTML = `${person.name} <span>قيد: ${person.record}</span>`;
+                
+                // عند النقر على الاسم، تفتح النافذة
+                div.onclick = function() {
+                    openModal(person);
+                };
+                
+                container.appendChild(div);
+            }
+        } else {
+            resultsCount.innerText = "لم يتم العثور على أي نتائج.";
+        }
+    }
+
+    // وظائف النافذة المنبثقة
+    const modal = document.getElementById("profileModal");
+
+    function openModal(person) {
+        document.getElementById('m-name').innerText = person.name;
+        document.getElementById('m-father').innerText = person.father;
+        document.getElementById('m-mother').innerText = person.mother;
+        document.getElementById('m-dob').innerText = person.dob;
+        document.getElementById('m-religion').innerText = person.religion;
+        document.getElementById('m-record').innerText = person.record;
+        
+        modal.style.display = "block";
+    }
+
+    function closeModal() {
+        modal.style.display = "none";
+    }
+
+    // إغلاق النافذة إذا ضغط المستخدم خارجها
+    window.onclick = function(event) {
+        if (event.target == modal) {
+            modal.style.display = "none";
+        }
+    }
+</script>
+
+</body>
+</html>
